@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/sample.hpp>
+#include <opxy/sampling/SampleView.hpp>
 #include "fixed.h"
 
 // Each OP-XY voice is one Clouds granular player, reading its grains from the

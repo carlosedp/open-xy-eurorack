@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/q31.hpp>
+#include <opxy/math/Q31.hpp>
 #include "tables.h"
 
 // Fixed-point arithmetic for Stratus. The Blackfin has no floating point and the

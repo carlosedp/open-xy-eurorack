@@ -1,6 +1,6 @@
 #pragma once
-#include <opxy/audio.hpp>
-#include <opxy/lease_pool.hpp>
+#include <opxy/hardware/AudioFormat.hpp>
+#include <opxy/system/LeasePool.hpp>
 #include "fixed.h"
 
 // Each OP-XY voice is one of Rings' four voices at polyphony 4, the setting

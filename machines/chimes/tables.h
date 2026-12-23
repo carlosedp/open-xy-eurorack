@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/types.hpp>
+#include <opxy/core/Types.hpp>
 
 // Lookup tables from upstream Rings' rings/resources/lookup_tables.py formulas
 // (MIT, Emilie Gillet; see vendor/LICENSE), quantized to Chimes' fixed-point

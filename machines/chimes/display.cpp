@@ -76,11 +76,11 @@ inline void display_reset(DisplayState& state) {
     state.header.reset();
 }
 
-inline void display(DisplayState& state, const draw::Input& input, Frame& frame) {
+inline void display(DisplayState& state, const opxy::SynthScreenInput& input, Frame& frame) {
     const i32 unit = draw::unit;
-    const i32 structure = control(input.slots[0]), brightness = control(input.slots[1]);
-    const i32 damping = control(input.slots[2]), position = control(input.slots[3]);
-    const u32 model = (static_cast<u32>(control(input.slots[4])) >> 16) * kModels >> 15;
+    const i32 structure = control(input.slots()[0]), brightness = control(input.slots()[1]);
+    const i32 damping = control(input.slots()[2]), position = control(input.slots()[3]);
+    const u32 model = (static_cast<u32>(control(input.slots()[4])) >> 16) * kModels >> 15;
     const u32 chord = ((static_cast<u32>(structure) >> 8) * 10 + (1u << 22)) >> 23;
 
     // The SDK's two-page header: the four controls on top, Model under Struct
@@ -88,19 +88,19 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
     // engines; Model reads its name, and Struct in the chord model its chord.
     const char* const titles[8] = {"Struct", "Bright", "Damping", "Position", "Model", "", "", ""};
     char values[8][draw::header_capacity] = {};
-    for (u32 p = 0; p < opxy::page_controls; ++p) caption(values[p], input.slots[p]);
+    for (u32 p = 0; p < opxy::page_controls; ++p) caption(values[p], input.slots()[p]);
     draw::copy(values[4], draw::header_capacity, kModelNames[model]);
     if (model == kChord) draw::copy(values[0], draw::header_capacity, kChordNames[chord]);
     const opxy::u8 pages[2][4] = {{0, 1, 2, 3}, {4, 1, 2, 3}};
     draw::page_header(state.header, input, frame, titles, values, kTubes / 3, pages);
 
     // A note swings each chime by its partial's Position weight, adding to its swing.
-    const i32 elapsed = clamp(input.elapsed, 0, 205);  // at most 0.2 s per frame
+    const i32 elapsed = clamp(input.elapsed(), 0, 205);  // at most 0.2 s per frame
     bool was_moving = false;
     for (unsigned i = 0; i < kTubes; ++i) was_moving = was_moving || state.swing[i];
-    if (!state.initialized || state.track != input.track || input.reduced_motion) {
+    if (!state.initialized || state.track != input.track().firmwareIndex() || input.reducedMotion()) {
         for (unsigned i = 0; i < kTubes; ++i) state.swing[i] = 0;
-    } else if (input.note_serial != state.serial) {
+    } else if (input.noteSerial() != state.serial) {
         i32 weights[kTubes];
         position_weights(weights, kTubes, position);
         for (unsigned i = 0; i < kTubes; ++i) {
@@ -109,8 +109,8 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         }
     }
     state.initialized = 1;
-    state.track = input.track;
-    state.serial = input.note_serial;
+    state.track = input.track().firmwareIndex();
+    state.serial = input.noteSerial();
 
     i32 lengths[kTubes];
     chime_lengths(structure, lengths);
@@ -162,7 +162,7 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         points[38].y = top - 3 * unit;
         // Brightness lights the chimes from the longest: the shortest dim first.
         const u32 shade = p < lit ? 0 : p == lit ? 1 : 2;
-        draw::place(frame, p, x0, y0, unit, shade, draw::stroke);
+        draw::place(frame, p, x0, y0, unit, shade, draw::Paint::stroke);
     }
     // New geometry while the chimes move, as they come to rest and when Structure moves.
     if (moving || was_moving || structure != state.structure) state.key = state.key % 0x7ffffffeu + 1;
