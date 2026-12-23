@@ -1,5 +1,5 @@
 #include "display.h"
-#include <opxy/sample_engine.hpp>
+#include <opxy/sample_engine/SampleEngine.hpp>
 #include "granular.h"
 
 // Cirrus' own screen over the stock sampler's page: the SDK's two-page header
@@ -36,9 +36,9 @@ const i32 kShortestShown = 80;                                         // Q10 se
 // an OP-XY (stock maps its control positions to times along its own curve;
 // this matches its ends), or 3 s when the envelope cannot be read. On the
 // OP-XY the word falls as the release lengthens: a long release reads near 0.
-inline i32 tail_of(const draw::Input& input) {
-    if (!draw::envelope_known(input.amp)) return 3 * 1024;              // Q10 seconds
-    const i32 length = kMaximum - input.amp.release;                    // 0 for the shortest release
+inline i32 tail_of(const opxy::SampleScreenInput& input) {
+    if (!draw::envelope_known(input.ampEnvelope().valueOr({-1, -1, -1, -1}))) return 3 * 1024;              // Q10 seconds
+    const i32 length = kMaximum - input.ampEnvelope().valueOr({-1, -1, -1, -1}).release;                    // 0 for the shortest release
     const u32 rising = exp2(mul31(length, 822477), 8);                  // 2^(12.55 length), Q8
     return clamp(static_cast<i32>(rising * 5 >> 8), 64, 32 * 1024);     // 5 ms x that, Q10 seconds
 }
@@ -144,7 +144,7 @@ inline void hide_body(Frame& frame) {
     for (u32 n = kFirstLit; n < kNodes; ++n) draw::hide(frame, n);
 }
 
-inline void display(DisplayState& state, const draw::Input& input, Frame& frame) {
+inline void display(DisplayState& state, const opxy::SampleScreenInput& input, Frame& frame) {
     const i32 unit = draw::unit;
 
     // The header: Position, Size, Density and Texture, then Pitch, Speed,
@@ -159,11 +159,11 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
     const u32 begin = marked ? o.begin : 0, end = marked ? o.end : o.frames;
     const char* titles[8] = {"Position", "Size", "Density", "Texture", "Pitch", "Speed", "Spread", "Jitter"};
     char values[8][draw::header_capacity] = {};
-    for (u32 i = 0; i < 8; ++i) caption(values[i], input.slots[i]);
-    if (input.shift) {
+    for (u32 i = 0; i < 8; ++i) caption(values[i], input.slots()[i]);
+    if (input.isShiftHeld()) {
         u32 page = 0;
         for (u32 col = 0; col < opxy::page_controls; ++col)
-            if (input.shown[col] >= opxy::page_controls) page = 1;
+            if (input.shown(col) >= opxy::page_controls) page = 1;
         const u32 first = page * opxy::page_controls;
         titles[first] = "Start";
         titles[first + 1] = "End";
@@ -178,16 +178,16 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
     }
     draw::page_header(state.header, input, frame, titles, values, kFirstHeader);
 
-    if (!state.initialized || state.track != input.track) {
+    if (!state.initialized || state.track != input.track().firmwareIndex()) {
         for (u32 i = 0; i < kShownGrains; ++i) state.grains[i].life = 0;
         state.seed = 1;
-        state.serial = input.note_serial;
+        state.serial = input.noteSerial();
         state.generation = 0;
         for (u32 h = 0; h < kPlayheads; ++h) state.heads[h].active = 0;
         state.order = 0;
     }
     state.initialized = 1;
-    state.track = input.track;
+    state.track = input.track().firmwareIndex();
 
     const bool ready = o.assigned && o.loaded && o.frames >= kShortest && end > begin;
     draw::text(frame, kMessage, 200 * unit, 128 * unit, unit, !o.assigned ? "load a sample" : !ready ? "loading" : "");
@@ -207,7 +207,7 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         state.generation = o.generation;
     }
     for (u32 p = 0; p < Frame::path_count; ++p)
-        draw::place(frame, kWave + p, centre_of(p), kMiddle * unit, unit, kLow, draw::stroke);
+        draw::place(frame, kWave + p, centre_of(p), kMiddle * unit, unit, kLow, draw::Paint::stroke);
     // Each bin filled with a faint bar as tall as the sample is there, so the
     // waveform reads as solid behind its outline; the grains stay in front.
     for (u32 b = 0; b < kBars; ++b) {
@@ -216,15 +216,15 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         const i32 half = (bottom - top) / 2 > 1 ? (bottom - top) / 2 : 1;
         draw::place(frame, kFirstBar + b,
                     kLeft * unit + static_cast<i32>(b) * kWidth * unit / static_cast<i32>(draw::overview_bins - 1),
-                    (kMiddle + (top + bottom) / 2) * unit, half * unit / kHalfHeight, kDim, draw::fill_and_stroke);
+                    (kMiddle + (top + bottom) / 2) * unit, half * unit / kHalfHeight, kDim, draw::Paint::fill_and_stroke);
     }
 
     // The controls as the voices read them, and the trim the grains stay in.
-    Controls c = controls_of(input.slots);
+    Controls c = controls_of(input.slots().data());
     c.reverse = o.reverse;
     const u32 rate = o.rate >= 8000 && o.rate <= 192000 ? o.rate : 44100;
     const u32 region = end - begin < kFrames ? end - begin : kFrames - 1;  // as the voices read it
-    const i32 dt = input.reduced_motion ? 0 : draw::clamp(input.elapsed, 0, 102);
+    const i32 dt = input.reducedMotion() ? 0 : draw::clamp(input.elapsed(), 0, 102);
 
     // Clouds' grains: a voice renders up to kGrains of them, each at its own pan.
     const i32 life = clamp(mul31(lookup(kGrainSize, c.size), 194783), 8, 1024);  // samples / 256 / 44100 x 1024
@@ -261,9 +261,9 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
     const u32 available = eaten + 256 < room ? room - eaten : 256;
     const u32 origin = multiply_shift(available, static_cast<u32>(c.position) << 1, 32);        // Q8 frames
     const i32 tail = tail_of(input);
-    u32 started = input.note_serial - state.serial;
+    u32 started = input.noteSerial() - state.serial;
     if (started > kPlayheads) started = kPlayheads;
-    state.serial = input.note_serial;
+    state.serial = input.noteSerial();
     for (u32 n = 0; n < started; ++n) {
         u32 slot = 0;
         for (u32 h = 0; h < kPlayheads; ++h) {
@@ -287,7 +287,7 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
     }
     u32 held = 0;
     for (u32 h = 0; h < kPlayheads; ++h) held += state.heads[h].active && state.heads[h].released < 0;
-    const u32 notes = input.held_notes == draw::notes_unavailable ? held : input.held_notes;
+    const u32 notes = input.heldNotes().valueOr(opxy::draw::notes_unavailable) == draw::notes_unavailable ? held : input.heldNotes().valueOr(opxy::draw::notes_unavailable);
     while (held > notes) {
         u32 oldest = kPlayheads;
         for (u32 h = 0; h < kPlayheads; ++h) {
@@ -340,7 +340,7 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         draw::place(frame, kFirstHead + h, x_of(begin + (start >> 8), o.frames), kMiddle * unit,
                     unit + unit / 2 * pulse / kPulse,
                     pulse ? kWhite : head.released < 0 ? kBright : level > 21845 ? kMid : level > 10923 ? kLow : kDim,
-                    draw::fill_and_stroke);
+                    draw::Paint::fill_and_stroke);
     }
 
     for (u32 i = 0; i < kShownGrains; ++i) {
@@ -370,14 +370,14 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
                                  : gain_at<true, false>(envelope, smoothness, slope)) * g.level >> 15;  // Q15
         const i32 x = x_of(begin + (g.frame >> 8), o.frames);
         draw::place(frame, kFirstGrain + i, x, g.y, unit / 5 + (peak - unit / 5) * gain / 32768,
-                    kMid + static_cast<u32>(3 * gain / 32768), draw::fill_and_stroke);
+                    kMid + static_cast<u32>(3 * gain / 32768), draw::Paint::fill_and_stroke);
         // Its trail: dots back along what it has read, dimmer and smaller.
         const i32 read = static_cast<i32>(g.frame - g.origin);
         for (u32 k = 0; k < kTrails; ++k) {
             const u32 behind = g.frame - static_cast<u32>(read / 3 * static_cast<i32>(k + 1));
             draw::place(frame, kFirstTrail + i * kTrails + k, x_of(begin + (behind >> 8), o.frames), g.y,
                         unit / 4 * static_cast<i32>(kTrails - k) / static_cast<i32>(kTrails) + unit / 8,
-                        k ? kDim : kLow, draw::fill_and_stroke);
+                        k ? kDim : kLow, draw::Paint::fill_and_stroke);
         }
         // The waveform under it, lit as tall as the sample is there.
         const u32 bin = bin_of(begin + (g.frame >> 8), o.frames);
@@ -385,12 +385,12 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         const i32 bottom = -scaled(o.low[bin], scale) * kHalfHeight / 32768;
         const i32 half = (bottom - top) / 2 > 1 ? (bottom - top) / 2 : 1;
         draw::place(frame, kFirstLit + i, x, (kMiddle + (top + bottom) / 2) * unit, half * unit / kHalfHeight,
-                    kDim + static_cast<u32>(3 * gain / 32768), draw::fill_and_stroke);
+                    kDim + static_cast<u32>(3 * gain / 32768), draw::Paint::fill_and_stroke);
     }
     // Where every note's scan starts: the trim's start and Position, dim.
-    draw::place(frame, kOrigin, x_of(begin + (origin >> 8), o.frames), kMiddle * unit, unit, kDim, draw::fill_and_stroke);
+    draw::place(frame, kOrigin, x_of(begin + (origin >> 8), o.frames), kMiddle * unit, unit, kDim, draw::Paint::fill_and_stroke);
     // The trim's ends, which Shift's first two encoders move.
-    draw::place(frame, kStart, x_of(begin, o.frames), kMiddle * unit, unit, kBright, draw::fill_and_stroke);
-    draw::place(frame, kEnd, x_of(end - 1, o.frames), kMiddle * unit, unit, kBright, draw::fill_and_stroke);
+    draw::place(frame, kStart, x_of(begin, o.frames), kMiddle * unit, unit, kBright, draw::Paint::fill_and_stroke);
+    draw::place(frame, kEnd, x_of(end - 1, o.frames), kMiddle * unit, unit, kBright, draw::Paint::fill_and_stroke);
 }
 }  // namespace cirrus

@@ -45,20 +45,20 @@ inline void display_reset(DisplayState& state) {
     state.initialized = 0;
 }
 
-inline void display(DisplayState& state, const draw::Input& input, Frame& frame) {
+inline void display(DisplayState& state, const opxy::EffectScreenInput& input, Frame& frame) {
     const i32 unit = draw::unit;
-    const bool frozen = input.choices[0] != 0;
+    const bool frozen = input.choice(0) != 0;
 
     // The header: Position, Size, Pitch and Density, then Feedback, Texture,
     // Dry and Reverb, all 0..99. While Shift is held the edited row shows the
     // shift row instead: Freeze.
     const char* titles[8] = {"Position", "Size", "Pitch", "Density", "Feedback", "Texture", "Dry", "Reverb"};
     char values[8][draw::header_capacity] = {};
-    for (u32 i = 0; i < 8; ++i) caption(values[i], input.slots[i]);
-    if (input.shift) {
+    for (u32 i = 0; i < 8; ++i) caption(values[i], input.slots()[i]);
+    if (input.isShiftHeld()) {
         u32 page = 0;
         for (u32 col = 0; col < opxy::page_controls; ++col)
-            if (input.shown[col] >= opxy::page_controls) page = 1;
+            if (input.shown(col) >= opxy::page_controls) page = 1;
         for (u32 col = 0; col < opxy::page_controls; ++col) {
             const u32 slot = page * opxy::page_controls + col;
             titles[slot] = col ? "" : "Freeze";
@@ -67,7 +67,7 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
     }
     draw::page_header(state.header, input, frame, titles, values, 0);
 
-    if (!state.initialized || state.track != input.track) {
+    if (!state.initialized || state.track != input.track().firmwareIndex()) {
         for (u32 i = 0; i < kShownGrains; ++i) state.grains[i].life = state.grains[i].glow = 0;
         for (u32 b = 0; b < kBars; ++b) {
             state.height[b] = 0;
@@ -81,17 +81,17 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         state.wait = 0;
     }
     state.initialized = 1;
-    state.track = input.track;
+    state.track = input.track().firmwareIndex();
 
     // Clouds' controls from the page's words, as process reads them.
     i32 knobs[kKnobs];
-    knobs[kPosition] = position_knob(input.slots[kControlPosition]);
-    knobs[kSize] = input.slots[kControlSize];
-    knobs[kPitch] = input.slots[kControlPitch];
-    knobs[kDensity] = input.slots[kControlDensity];
-    knobs[kFeedback] = input.slots[kControlFeedback];
-    knobs[kTexture] = input.slots[kControlTexture];
-    knobs[kReverbAmount] = input.slots[kControlReverb];
+    knobs[kPosition] = position_knob(input.slots()[kControlPosition]);
+    knobs[kSize] = input.slots()[kControlSize];
+    knobs[kPitch] = input.slots()[kControlPitch];
+    knobs[kDensity] = input.slots()[kControlDensity];
+    knobs[kFeedback] = input.slots()[kControlFeedback];
+    knobs[kTexture] = input.slots()[kControlTexture];
+    knobs[kReverbAmount] = input.slots()[kControlReverb];
     knobs[kFreeze] = frozen ? kMaximum : 0;
     const Controls c = controls_of(knobs);
     // A grain's life: Clouds' size in samples at 44.1 kHz, as Q10 seconds.
@@ -102,7 +102,7 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
     const i32 drift = ((frozen ? ratio : ratio - 65536) * kWidth) / 64;  // Q10 pixels a second
     // Clouds plays up to about one grain more for each 1/23 of overlap.
     const i32 grains = c.overlap > 0 ? 1 + mul31(c.overlap, 23) : 0;
-    const i32 dt = input.reduced_motion ? 0 : draw::clamp(input.elapsed, 0, 102);
+    const i32 dt = input.reducedMotion() ? 0 : draw::clamp(input.elapsed(), 0, 102);
     // A grain shorter than a few frames would be drawn at whatever point of its
     // window a frame lands on, big and bright at some sizes and faint at
     // others: on screen it lives at least kShortestShown, its window spread
@@ -184,7 +184,7 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
             if (g.glow && linger) {
                 const i32 fade = g.glow * 32767 / linger;
                 draw::place(frame, halo, g.x, g.y, spread * fade / 32768 + unit / 8, fade > 16384 ? kDim : kFaint,
-                            draw::fill_and_stroke);
+                            draw::Paint::fill_and_stroke);
             } else {
                 draw::hide(frame, halo);
             }
@@ -195,16 +195,16 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         const i32 gain = smooth ? gain_at<true, true>(envelope, smoothness, slope)
                                 : gain_at<true, false>(envelope, smoothness, slope);  // Q15
         draw::place(frame, grain, g.x, g.y, unit / 5 + (peak - unit / 5) * gain / 32768, kMid + static_cast<u32>(3 * gain / 32768),
-                    draw::fill_and_stroke);
+                    draw::Paint::fill_and_stroke);
         // Its trail: dots back along what it has read, dimmer and smaller.
         for (u32 k = 0; k < kTrails; ++k) {
             const i32 behind = g.x - (g.x - g.origin) / 3 * static_cast<i32>(k + 1);
             draw::place(frame, kFirstTrail + i * kTrails + k, behind, g.y,
                         unit / 4 * static_cast<i32>(kTrails - k) / static_cast<i32>(kTrails) + unit / 8, k ? kDim : kLow,
-                        draw::fill_and_stroke);
+                        draw::Paint::fill_and_stroke);
         }
         // Reverb's halo, while it plays.
-        if (linger) draw::place(frame, halo, g.x, g.y, spread * gain / 32768 + unit / 8, kFaint, draw::fill_and_stroke);
+        if (linger) draw::place(frame, halo, g.x, g.y, spread * gain / 32768 + unit / 8, kFaint, draw::Paint::fill_and_stroke);
         else draw::hide(frame, halo);
         // The bar it reads lights up.
         const i32 back = (kRight * unit - state.scroll - g.x) / kColumn;
@@ -224,13 +224,13 @@ inline void display(DisplayState& state, const draw::Input& input, Frame& frame)
         const u32 written = frozen ? kLow : kDim + (state.light[b] > 128 ? 1u : 0u);
         const u32 shade = written + static_cast<u32>(2 * lit[k] / 32768);
         draw::place(frame, kFirstBar + k, x, kMiddle * unit, half * unit / kHalfHeight, shade > kHigh ? kHigh : shade,
-                    draw::fill_and_stroke);
+                    draw::Paint::fill_and_stroke);
     }
-    draw::place(frame, kTape, 0, 0, unit, frozen ? kMid : kLow, draw::stroke);
+    draw::place(frame, kTape, 0, 0, unit, frozen ? kMid : kLow, draw::Paint::stroke);
     // The record head: bright and blinking while it records, dim when frozen.
     draw::place(frame, kRecord, kRight * unit, kMiddle * unit, unit, frozen ? kDim : state.phase < 512 ? kWhite : kHigh,
-                draw::fill_and_stroke);
+                draw::Paint::fill_and_stroke);
     draw::place(frame, kMarker, (kRight - mul31(c.position, kWidth)) * unit, (kMiddle - kHalfHeight - 4) * unit, unit,
-                kBright, draw::fill_and_stroke);
+                kBright, draw::Paint::fill_and_stroke);
 }
 }  // namespace stratus

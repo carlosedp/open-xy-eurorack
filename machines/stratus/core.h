@@ -1,5 +1,5 @@
 #pragma once
-#include <opxy/effect.hpp>
+#include <opxy/effect/Effect.hpp>
 #include "fixed.h"
 
 // Stratus is one Clouds in granular mode on a send, in its 16-bit stereo

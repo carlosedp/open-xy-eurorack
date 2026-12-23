@@ -1,7 +1,7 @@
 // Cirrus: Clouds' grains from a sample, played from the keyboard. Each note's
 // voice plays the sample in grains at the note's pitch, starting from Position
 // and moving through it at Speed.
-#include <opxy/sample_engine.hpp>
+#include <opxy/sample_engine/SampleEngine.hpp>
 #include "granular.h"
 
 namespace cirrus {

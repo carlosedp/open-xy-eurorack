@@ -1,6 +1,6 @@
 #pragma once
-#include <opxy/page_header.hpp>
-#include <opxy/sample_overview.hpp>
+#include <opxy/ui/PageHeader.hpp>
+#include <opxy/sampling/SampleOverview.hpp>
 
 namespace cirrus {
 // Matches resources.display in definition.json: paths, points, nodes, texts, palette.
